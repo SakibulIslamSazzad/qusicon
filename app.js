@@ -63,6 +63,7 @@ async function connect() {
   } catch (error) { message(error.message); $('connect').disabled = false; }
 }
 function disconnect() {
+  stopAudio();
   generation++; clearTimeout(timer); timer = null; tokens = null; active = false; currentId = null;
   storage.removeItem('qusicon.tokens'); storage.removeItem('qusicon.auth'); authUI(false);
   $('state').textContent = 'DISCONNECTED'; $('mode').textContent = 'AWAITING CONNECTION';
@@ -165,12 +166,88 @@ document.addEventListener('visibilitychange', () => {
   clearTimeout(timer); if (!document.hidden && tokens) void poll();
 });
 const canvas = $('equalizer'), ctx = canvas.getContext('2d');
+const background = $('rainbow'), bg = background.getContext('2d');
+let audioContext = null, audioStream = null, analyser = null, spectrum = null, audioSource = null, audioEpoch = 0;
+let bands = new Float32Array(80);
+function stopAudio() {
+  audioEpoch++;
+  if (audioSource) audioSource.disconnect();
+  audioStream?.getTracks().forEach(track => track.stop());
+  if (audioContext) void audioContext.close().catch(() => {});
+  audioContext = audioStream = analyser = spectrum = audioSource = null;
+  $('audio').textContent = 'Use microphone';
+  $('audio').setAttribute('aria-pressed', 'false');
+  $('audioNote').textContent = '';
+}
+async function toggleAudio() {
+  if (audioStream) { stopAudio(); return; }
+  const epoch = ++audioEpoch;
+  $('audio').disabled = true;
+  $('audioNote').textContent = 'Allow microphone access to react to nearby music. Audio stays on your device.';
+  let stream = null, context = null;
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('Microphone input is unavailable in this browser.');
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }, video: false });
+    if (epoch !== audioEpoch) { stream.getTracks().forEach(track => track.stop()); return; }
+    context = new AudioContext();
+    await context.resume();
+    if (epoch !== audioEpoch) { stream.getTracks().forEach(track => track.stop()); await context.close(); return; }
+    audioStream = stream; audioContext = context;
+    analyser = context.createAnalyser(); analyser.fftSize = 2048; analyser.smoothingTimeConstant = .78;
+    spectrum = new Uint8Array(analyser.frequencyBinCount);
+    audioSource = context.createMediaStreamSource(stream); audioSource.connect(analyser);
+    stream.getAudioTracks()[0].addEventListener('ended', stopAudio);
+    $('audio').textContent = 'Stop microphone';
+    $('audio').setAttribute('aria-pressed', 'true');
+    $('audioNote').textContent = 'Reacting to microphone sound. With headphones, use speakers for the microphone to hear your music.';
+  } catch (error) {
+    stream?.getTracks().forEach(track => track.stop());
+    if (context && context.state !== 'closed') void context.close().catch(() => {});
+    if (epoch === audioEpoch) {
+      stopAudio();
+      $('audioNote').textContent = error.name === 'NotAllowedError' ? 'Microphone access was declined. The rainbow uses ambient animation.' : 'Could not start microphone input. The rainbow uses ambient animation.';
+    }
+  } finally { $('audio').disabled = false; }
+}
+$('audio').addEventListener('click', toggleAudio);
+window.addEventListener('pagehide', stopAudio);
+function spectrumLevel(column, count) {
+  if (!spectrum || !audioContext) return 0;
+  const low = 55, high = Math.min(14000, audioContext.sampleRate / 2);
+  const start = Math.max(1, Math.floor(low * Math.pow(high / low, column / count) * analyser.fftSize / audioContext.sampleRate));
+  const end = Math.min(spectrum.length, Math.max(start + 1, Math.ceil(low * Math.pow(high / low, (column + 1) / count) * analyser.fftSize / audioContext.sampleRate)));
+  let sum = 0; for (let i = start; i < end; i++) sum += spectrum[i];
+  return end > start ? Math.pow(sum / (end - start) / 255, 1.35) : 0;
+}
+function drawBackground(now, scale) {
+  const width = window.innerWidth, height = window.innerHeight;
+  if (background.width !== Math.round(width * scale) || background.height !== Math.round(height * scale)) {
+    background.width = Math.round(width * scale); background.height = Math.round(height * scale);
+  }
+  bg.setTransform(scale,0,0,scale,0,0); bg.clearRect(0,0,width,height);
+  const gap = width < 600 ? 14 : 17, columns = Math.ceil(width/gap), rows = Math.ceil(height/gap);
+  if (bands.length !== columns) bands = new Float32Array(columns);
+  if (analyser) analyser.getByteFrequencyData(spectrum);
+  for (let x = 0; x < columns; x++) {
+    const ambient = .15 + .35 * Math.abs(Math.sin(now/1400+x*.13) * Math.cos(now/2100-x*.19));
+    const target = motionOff ? .24 : analyser ? spectrumLevel(x,columns) : ambient * (active || now < previewUntil ? 1.8 : .65);
+    bands[x] += (target-bands[x]) * (target > bands[x] ? .65 : .18);
+    const lit = Math.max(0, Math.floor(Math.min(1,bands[x])*rows));
+    const hue = x/columns*300;
+    for (let y = 0; y < rows; y++) {
+      const on = y < lit;
+      bg.fillStyle = on ? 'hsla('+hue+',95%,65%,.58)' : 'hsla('+hue+',65%,60%,.09)';
+      bg.beginPath(); bg.arc(x*gap+gap/2,height-y*gap-gap/2,on?2.1:1.1,0,Math.PI*2); bg.fill();
+    }
+  }
+}
 function time(ms) { const seconds = Math.max(0,Math.floor(ms / 1000)); return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2,'0'); }
 let lastFrame = 0;
 function draw(now) {
   requestAnimationFrame(draw);
   if (document.hidden || now - lastFrame < (motionOff ? 500 : 50)) return; lastFrame = now;
   const rect = canvas.getBoundingClientRect(), scale = Math.min(devicePixelRatio || 1,2);
+  drawBackground(now, scale);
   if (canvas.width !== Math.round(rect.width * scale) || canvas.height !== Math.round(rect.height * scale)) { canvas.width = Math.round(rect.width * scale); canvas.height = Math.round(rect.height * scale); }
   ctx.setTransform(scale,0,0,scale,0,0); ctx.clearRect(0,0,rect.width,rect.height);
   const columns = Math.max(12,Math.floor(rect.width/9)), rows = 13, on = active || now < previewUntil;
