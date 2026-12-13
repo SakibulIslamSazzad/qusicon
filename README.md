@@ -16,7 +16,7 @@ Tokens stay in sessionStorage for the browser tab's session and are cleared by D
 
 The page checks playback every 5 seconds while visible, handles token refresh and rate-limit retry delays, and pauses polling when hidden. It cannot track while the page is closed or share your current song publicly with visitors. A private backend would be needed for a public now-playing feed.
 
-Album artwork remains unaltered and links back to Spotify. The red matrix is decorative, not audio analysis, and is not beat-synchronized. Motion reduction honors operating-system preferences and the on-page toggle. Preview effects does not play music.
+Album artwork remains unaltered and links back to Spotify. The red matrix is decorative. The full-page rainbow dot matrix uses ambient motion by default and becomes more active during Spotify playback. Optional Use microphone mode analyzes nearby sound locally with Web Audio to drive rainbow frequency bands; no microphone recording is uploaded. Microphone input is started only by clicking the button and approving browser permission, and stops through Stop microphone, Disconnect or page exit. Motion reduction honors operating-system preferences and the on-page toggle. Preview effects does not play music.
 
 ## Validation
 JavaScript syntax and mocked OAuth/playback scenarios can be checked independently. Live OAuth requires the deployed HTTPS callback and user consent.
