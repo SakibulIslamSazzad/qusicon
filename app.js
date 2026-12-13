@@ -144,7 +144,7 @@ async function poll() {
     if (epoch !== generation || sequence !== pollSequence) return;
     const changed = showTrack(data);
     retryDelay = 5000;
-    message(active ? 'Listening on Spotify. Checking for your next song every 5 seconds.' : 'Connected to Spotify. Start or resume a song in the Spotify app.');
+    message(active ? '' : 'Connected to Spotify. Start or resume a song in the Spotify app.');
     if (changed && collection === 'recent' && Date.now() - lastCollectionLoad > 30000) { lastCollectionLoad = Date.now(); void loadCollection(); }
   } catch (error) { if (epoch !== generation || sequence !== pollSequence) return; active = false; $('state').textContent = 'SIGNAL INTERRUPTED'; message(error.message); }
   if (tokens && epoch === generation && sequence === pollSequence && !document.hidden) timer = setTimeout(poll, retryDelay);
